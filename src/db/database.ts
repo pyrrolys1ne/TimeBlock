@@ -18,12 +18,19 @@ async function open(): Promise<SQLite.SQLiteDatabase> {
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
 
+    CREATE TABLE IF NOT EXISTS list_folders (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE TABLE IF NOT EXISTS lists (
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT NOT NULL,
       color TEXT NOT NULL,
       sort_order INTEGER NOT NULL DEFAULT 0,
-      is_inbox INTEGER NOT NULL DEFAULT 0
+      is_inbox INTEGER NOT NULL DEFAULT 0,
+      folder_id TEXT REFERENCES list_folders(id) ON DELETE SET NULL
     );
 
     CREATE TABLE IF NOT EXISTS tasks (
@@ -43,6 +50,29 @@ async function open(): Promise<SQLite.SQLiteDatabase> {
     );
     CREATE INDEX IF NOT EXISTS idx_tasks_due_date ON tasks(due_date);
     CREATE INDEX IF NOT EXISTS idx_tasks_list ON tasks(list_id);
+
+    CREATE TABLE IF NOT EXISTS tags (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS task_tags (
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+      PRIMARY KEY (task_id, tag_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_tags_tag ON task_tags(tag_id);
+
+    CREATE TABLE IF NOT EXISTS subtasks (
+      id TEXT PRIMARY KEY NOT NULL,
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 0,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id);
 
     CREATE TABLE IF NOT EXISTS task_completions (
       id TEXT PRIMARY KEY NOT NULL,
@@ -88,6 +118,13 @@ async function open(): Promise<SQLite.SQLiteDatabase> {
     );
   `);
 
+  // 迁移：为旧版本数据库补充 folder_id 列（新建表已包含，此处仅兼容老数据）
+  try {
+    await db.execAsync('ALTER TABLE lists ADD COLUMN folder_id TEXT REFERENCES list_folders(id) ON DELETE SET NULL');
+  } catch {
+    // 列已存在，忽略
+  }
+
   // 首次启动：播种默认清单
   const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM lists');
   if ((row?.n ?? 0) === 0) {
@@ -114,7 +151,11 @@ export async function resetDatabase(): Promise<void> {
   const db = await getDb();
   await db.execAsync(`
     DELETE FROM task_completions;
+    DELETE FROM subtasks;
+    DELETE FROM task_tags;
+    DELETE FROM tags;
     DELETE FROM tasks;
+    DELETE FROM list_folders;
     DELETE FROM habits;
     DELETE FROM habit_checkins;
     DELETE FROM pomodoro_sessions;

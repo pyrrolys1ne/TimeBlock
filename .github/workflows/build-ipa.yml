@@ -1,0 +1,89 @@
+name: 构建 iOS ipa
+
+# 用法：
+#   1. 把仓库推到 GitHub（.github/workflows/build-ipa.yml 需在默认分支）。
+#   2. 首次运行前在仓库 Settings → Secrets and variables → Actions 配置密钥（见下方 Secrets）。
+#   3. 触发构建：Actions 页手动 Run workflow，或推送 tag（如 v1.0.0）。
+#   4. 构建完成后在 Actions 运行页的 Artifacts 下载 timeblock-ipa.zip，解压即得 .ipa。
+#
+# 说明：iOS 的 ipa 必须由 macOS + Xcode 编译（这是苹果工具链的硬性限制，Windows 无法本机编译）。
+# 本工作流在 GitHub 托管的 macOS runner 上执行“EAS 本机构建”（eas build --local，
+# 即在 runner 的本地 Xcode 上编译），产物以工件形式下载回 Windows 本机。
+
+on:
+  workflow_dispatch: # 手动触发
+  push:
+    tags:
+      - 'v*' # 推送 v1.0.0 等标签时自动触发
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 准备签名凭据（二选一）
+        # 方式 A（推荐）：EAS 凭据管理器。先在任意 Mac 上执行一次
+        #   npx eas-cli login && npx eas-cli credentials --platform ios
+        # 配置好分发证书与描述文件，然后在仓库配置 Secrets → EXPO_TOKEN
+        # （在 https://expo.dev/settings/access-tokens 创建）。本地构建会自动从 EAS 拉取凭据。
+        #
+        # 方式 B：手动证书。把 Apple 分发证书 p12 与描述文件 mobileprovision
+        # base64 编码后放入 Secrets：
+        #   CERTIFICATE_P12_BASE64 / CERTIFICATE_PASSWORD / PROVISIONING_PROFILE_BASE64
+        # 脚本会生成 credentials.json 供 EAS 本地构建使用。
+        if: env.CERTIFICATE_P12_BASE64 != ''
+        env:
+          CERTIFICATE_P12_BASE64: ${{ secrets.CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
+          PROVISIONING_PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          mkdir -p certs
+          echo "$CERTIFICATE_P12_BASE64" | base64 --decode > certs/dist.p12
+          echo "$PROVISIONING_PROFILE_BASE64" | base64 --decode > certs/profile.mobileprovision
+          cat > credentials.json <<EOF
+          {
+            "ios": {
+              "distributionCertificate": {
+                "path": "certs/dist.p12",
+                "password": "$CERTIFICATE_PASSWORD"
+              },
+              "provisioningProfiles": {
+                "com.timeblock.app": {
+                  "path": "certs/profile.mobileprovision"
+                }
+              }
+            }
+          }
+          EOF
+
+      - name: EAS 本机构建 ipa
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CI: '1'
+        run: |
+          npx eas-cli build --local --platform ios --profile preview --non-interactive --output ./build/timeblock.ipa
+
+      - name: 上传 ipa 工件
+        uses: actions/upload-artifact@v4
+        with:
+          name: timeblock-ipa
+          path: build/timeblock.ipa
+          if-no-files-found: error
+
+      - name: 列出构建产物
+        run: ls -lh build/

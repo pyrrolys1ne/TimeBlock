@@ -37,3 +37,15 @@ export const HABIT_COLORS = [
 
 /** 习惯可选图标（emoji） */
 export const HABIT_ICONS = ['💧', '📖', '🏃', '🧘', '💪', '🌅', '😴', '🥗', '✍️', '🎸', '🚭', '💊'];
+
+/** 标签可选色板 */
+export const TAG_COLORS = [
+  '#4772FA',
+  '#F4793E',
+  '#5CB85C',
+  '#F0A93B',
+  '#7B61FF',
+  '#E65C9C',
+  '#3BB4C1',
+  '#8A94A6',
+];

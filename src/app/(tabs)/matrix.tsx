@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LayoutAnimation, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { TaskRow } from '@/components/task/task-row';
+import { EmptyState } from '@/components/ui/empty-state';
 import { todayStr } from '@/lib/date';
 import { useTasksStore } from '@/store/tasks-store';
 import { useTheme } from '@/theme';
@@ -62,6 +63,10 @@ export default function MatrixScreen() {
   }, [tasks, today, theme]);
 
   const openTask = (id: string) => router.push({ pathname: '/task-editor', params: { id } });
+  const toggleWithAnimation = (id: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    void toggleComplete(id);
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]} edges={['top']}>
@@ -74,12 +79,12 @@ export default function MatrixScreen() {
       {/* 2×2 网格 */}
       <View style={styles.grid}>
         <View style={styles.gridRow}>
-          <QuadrantCard spec={quadrants[0]} onPressTask={openTask} onToggleTask={toggleComplete} />
-          <QuadrantCard spec={quadrants[1]} onPressTask={openTask} onToggleTask={toggleComplete} />
+          <QuadrantCard spec={quadrants[0]} onPressTask={openTask} onToggleTask={toggleWithAnimation} />
+          <QuadrantCard spec={quadrants[1]} onPressTask={openTask} onToggleTask={toggleWithAnimation} />
         </View>
         <View style={styles.gridRow}>
-          <QuadrantCard spec={quadrants[2]} onPressTask={openTask} onToggleTask={toggleComplete} />
-          <QuadrantCard spec={quadrants[3]} onPressTask={openTask} onToggleTask={toggleComplete} />
+          <QuadrantCard spec={quadrants[2]} onPressTask={openTask} onToggleTask={toggleWithAnimation} />
+          <QuadrantCard spec={quadrants[3]} onPressTask={openTask} onToggleTask={toggleWithAnimation} />
         </View>
       </View>
     </SafeAreaView>
@@ -135,7 +140,7 @@ function QuadrantCard({
         </ScrollView>
       ) : (
         <View style={styles.empty}>
-          <Text style={[styles.emptyText, { color: theme.textSecondary }]}>暂无任务</Text>
+          <EmptyState icon="✨" title="暂无任务" compact />
         </View>
       )}
     </View>

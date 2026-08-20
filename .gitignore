@@ -41,3 +41,11 @@ example
 # generated native folders
 /ios
 /android
+
+# EAS / 构建产物
+build/
+credentials.json
+.eas/
+
+# 测试覆盖率
+coverage/

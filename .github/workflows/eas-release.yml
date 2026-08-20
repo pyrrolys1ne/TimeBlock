@@ -1,0 +1,87 @@
+name: EAS 云构建 → GitHub Release
+
+# 功能：在 EAS 云端 Mac 编译 iOS，构建完成后自动下载 ipa 并上传到 GitHub Release。
+# 用法：
+#   1. 推送代码到 GitHub。
+#   2. 首次先在本地关联 EAS 项目（任选其一）：
+#        npx eas-cli init              # 推荐：写入 projectId 到 app.json
+#        或在 app.json 加 "owner": "<你的 Expo 用户名>"
+#   3. 仓库 Settings → Secrets → Actions 添加 EXPO_TOKEN
+#      （在 https://expo.dev/settings/access-tokens 创建）。
+#   4. 触发：
+#        - 推送 tag：git tag v1.0.0 && git push origin v1.0.0
+#        - 或 Actions 页手动 Run workflow（可指定 tag 名称）
+#   5. 完成后到仓库 Releases 页下载 TimeBlock.ipa。
+#
+# 注：.ipa 必须在 macOS 编译（苹果工具链限制），EAS 云构建即云端 Mac；
+#     本工作流在 ubuntu runner 上只做“排队构建→下载产物→发 Release”。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag 名称（如 v1.0.1；留空自动生成）'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: eas-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: EAS 云构建 iOS（阻塞直到完成，失败即退出）
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CI: '1'
+        run: npx eas-cli build --platform ios --profile preview --non-interactive
+
+      - name: 下载 ipa
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        # 构建完成后最近一条 iOS 记录即本次产物（请勿并发触发，避免取错）
+        run: |
+          mkdir -p build
+          ID=$(npx eas-cli build:list --platform ios --limit 1 --json --non-interactive | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const a=JSON.parse(d);console.log(a[0]?.id??'')})")
+          if [ -z "$ID" ]; then echo '未找到构建记录'; exit 1; fi
+          npx eas-cli build:download "$ID" --platform ios --output build/timeblock.ipa
+
+      - name: 计算 Release tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ inputs.tag_name }}" ]; then
+            echo "tag=${{ inputs.tag_name }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=manual-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 上传到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: TimeBlock ${{ steps.tag.outputs.tag }}
+          files: build/timeblock.ipa
+          generate_release_notes: true
+          fail_on_unmatched_files: true

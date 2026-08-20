@@ -18,7 +18,9 @@ interface Props<T extends string> {
 export function Segmented<T extends string>({ options, value, onChange }: Props<T>) {
   const theme = useTheme();
   return (
-    <View style={[styles.container, { backgroundColor: theme.backgroundElement }]}>
+    <View
+      style={[styles.container, { backgroundColor: theme.backgroundElement }]}
+      collapsable={false}>
       {options.map((opt) => {
         const active = opt.value === value;
         return (
@@ -51,8 +53,14 @@ export function Segmented<T extends string>({ options, value, onChange }: Props<
 }
 
 const styles = StyleSheet.create({
-  container: { flexDirection: 'row', borderRadius: 10, padding: 3 },
-  item: { flex: 1 },
+  container: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    padding: 3,
+    flexShrink: 1,
+    maxWidth: '60%',
+  },
+  item: { flex: 1, minWidth: 0 },
   inner: {
     paddingVertical: 7,
     alignItems: 'center',

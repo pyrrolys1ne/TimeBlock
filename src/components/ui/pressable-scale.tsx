@@ -18,10 +18,15 @@ export function PressableScale({ style, children, scaleTo = 0.97, ...rest }: Pro
   const scale = useRef(new Animated.Value(1)).current;
 
   const pressIn = () => {
-    Animated.timing(scale, { toValue: scaleTo, duration: 90, useNativeDriver: true }).start();
+    Animated.timing(scale, { toValue: scaleTo, duration: 80, useNativeDriver: true }).start();
   };
   const pressOut = () => {
-    Animated.timing(scale, { toValue: 1, duration: 130, useNativeDriver: true }).start();
+    Animated.spring(scale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 20,
+      bounciness: 6,
+    }).start();
   };
 
   return (

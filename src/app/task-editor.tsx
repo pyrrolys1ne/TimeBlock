@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
+import { mediumImpact } from '@/lib/haptics';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -14,21 +15,27 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CalendarGrid } from '@/components/calendar/calendar-grid';
 import { PriorityPicker } from '@/components/task/priority-picker';
+import { SubtaskChecklist } from '@/components/task/subtask-checklist';
+import { TagPicker } from '@/components/task/tag-picker';
 import { TaskCheckbox } from '@/components/ui/checkbox';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { Sheet } from '@/components/ui/sheet';
 import { TextField } from '@/components/ui/text-field';
 import { TimeStepper } from '@/components/ui/stepper';
 import { parseDate, relativeDayLabel, todayStr } from '@/lib/date';
+import { uid } from '@/lib/id';
 import { repeatLabel } from '@/lib/repeat';
 import { useListsStore } from '@/store/lists-store';
+import { useSubtasksStore } from '@/store/subtasks-store';
+import { useTagsStore } from '@/store/tags-store';
 import { useTasksStore } from '@/store/tasks-store';
 import { useTheme } from '@/theme';
-import type { Priority, RepeatRule } from '@/types';
+import type { Priority, RepeatRule, Subtask } from '@/types';
 
 const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
 
 type RepeatKey = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+type DraftSubtask = Subtask & { isNew?: boolean };
 
 function repeatKeyOf(rule: RepeatRule | null): RepeatKey {
   if (!rule) return 'none';
@@ -46,6 +53,16 @@ export default function TaskEditorScreen() {
   const updateTask = useTasksStore((s) => s.updateTask);
   const removeTask = useTasksStore((s) => s.removeTask);
   const toggleComplete = useTasksStore((s) => s.toggleComplete);
+
+  const allTags = useTagsStore((s) => s.tags);
+  const tagsForTask = useTagsStore((s) => s.tagsForTask);
+  const setTagsForTask = useTagsStore((s) => s.setTagsForTask);
+
+  const subtasksForTask = useSubtasksStore((s) => s.forTask);
+  const subtaskAdd = useSubtasksStore((s) => s.add);
+  const subtaskToggle = useSubtasksStore((s) => s.toggle);
+  const subtaskRename = useSubtasksStore((s) => s.rename);
+  const subtaskRemove = useSubtasksStore((s) => s.remove);
 
   const existing = useMemo(() => tasks.find((t) => t.id === id), [tasks, id]);
 
@@ -74,11 +91,53 @@ export default function TaskEditorScreen() {
       : [(existing?.dueDate ? parseDate(existing.dueDate) : new Date()).getDay()]
   );
 
+  /* ---------- 标签 / 子任务 ---------- */
+  const [tagIds, setTagIds] = useState<string[]>(existing ? tagsForTask(existing.id) : []);
+  const [draftSubtasks, setDraftSubtasks] = useState<DraftSubtask[]>([]);
+  const [showTags, setShowTags] = useState(false);
+  const subtaskItems = existing ? subtasksForTask(existing.id) : draftSubtasks;
+
+  const handleAddSubtask = (t: string) => {
+    if (existing) {
+      void subtaskAdd(existing.id, t);
+    } else {
+      setDraftSubtasks((prev) => [
+        ...prev,
+        { id: uid(), taskId: '', title: t, completed: false, sortOrder: prev.length, isNew: true },
+      ]);
+    }
+  };
+  const handleToggleSubtask = (sid: string) => {
+    if (existing) {
+      void subtaskToggle(sid);
+    } else {
+      setDraftSubtasks((prev) =>
+        prev.map((s) => (s.id === sid ? { ...s, completed: !s.completed } : s))
+      );
+    }
+  };
+  const handleRenameSubtask = (sid: string, t: string) => {
+    if (existing) {
+      void subtaskRename(sid, t);
+    } else {
+      setDraftSubtasks((prev) => prev.map((s) => (s.id === sid ? { ...s, title: t } : s)));
+    }
+  };
+  const handleRemoveSubtask = (sid: string) => {
+    if (existing) {
+      void subtaskRemove(sid);
+    } else {
+      setDraftSubtasks((prev) => prev.filter((s) => s.id !== sid));
+    }
+  };
+
   const canSave = title.trim().length > 0;
   const currentList = lists.find((l) => l.id === listId);
+  const [saving, setSaving] = useState(false);
 
   const save = async () => {
-    if (!canSave) return;
+    if (!canSave || saving) return;
+    setSaving(true);
     const payload = {
       title: title.trim(),
       notes: notes.trim(),
@@ -88,16 +147,26 @@ export default function TaskEditorScreen() {
       priority,
       repeat,
     };
-    if (existing) {
-      await updateTask({ ...existing, ...payload });
-    } else {
-      await addTask(payload);
+    try {
+      if (existing) {
+        await updateTask({ ...existing, ...payload });
+        await setTagsForTask(existing.id, tagIds);
+      } else {
+        const task = await addTask(payload);
+        if (tagIds.length > 0) await setTagsForTask(task.id, tagIds);
+        for (const s of draftSubtasks) {
+          await subtaskAdd(task.id, s.title);
+        }
+      }
+      router.back();
+    } finally {
+      setSaving(false);
     }
-    router.back();
   };
 
   const confirmDelete = () => {
     if (!existing) return;
+    mediumImpact();
     Alert.alert('删除任务', `确定删除「${existing.title}」吗？`, [
       { text: '取消', style: 'cancel' },
       {
@@ -158,7 +227,7 @@ export default function TaskEditorScreen() {
           <Text style={[styles.headerTitle, { color: theme.textSecondary }]}>
             {existing ? '编辑任务' : '新建任务'}
           </Text>
-          <PressableScale onPress={save} disabled={!canSave} hitSlop={8}>
+          <PressableScale onPress={save} disabled={!canSave || saving} hitSlop={8}>
             <Text
               style={[
                 styles.saveBtn,
@@ -261,6 +330,43 @@ export default function TaskEditorScreen() {
               <Ionicons name="flag-outline" size={19} color={theme.primary} />
               <PriorityPicker value={priority} onChange={setPriority} />
             </View>
+
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+            {/* 标签 */}
+            <PressableScale onPress={() => setShowTags(true)} style={styles.optionRow}>
+              <Ionicons name="pricetag-outline" size={19} color={theme.primary} />
+              <Text style={[styles.optionLabel, { color: theme.text }]}>标签</Text>
+              {tagIds.length > 0 ? (
+                <View style={styles.tagChips}>
+                  {tagIds.map((tid) => {
+                    const tag = allTags.find((t) => t.id === tid);
+                    if (!tag) return null;
+                    return (
+                      <View key={tid} style={[styles.tagChip, { backgroundColor: tag.color + '22' }]}>
+                        <Text style={[styles.tagChipText, { color: tag.color }]} numberOfLines={1}>
+                          {tag.name}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <Text style={[styles.optionValue, { color: theme.placeholder }]}>未设置</Text>
+              )}
+            </PressableScale>
+          </View>
+
+          {/* 子任务 */}
+          <View style={[styles.card, { backgroundColor: theme.card }]}>
+            <Text style={[styles.subtaskTitle, { color: theme.textSecondary }]}>子任务</Text>
+            <SubtaskChecklist
+              items={subtaskItems}
+              onAdd={handleAddSubtask}
+              onToggle={handleToggleSubtask}
+              onRename={handleRenameSubtask}
+              onRemove={handleRemoveSubtask}
+            />
           </View>
 
           {dueTime && dueDate ? (
@@ -401,6 +507,14 @@ export default function TaskEditorScreen() {
           ))}
         </View>
       </Sheet>
+
+      {/* 标签选择弹层 */}
+      <TagPicker
+        visible={showTags}
+        onClose={() => setShowTags(false)}
+        selected={tagIds}
+        onChange={setTagIds}
+      />
     </SafeAreaView>
   );
 }
@@ -431,6 +545,10 @@ const styles = StyleSheet.create({
   },
   optionLabel: { fontSize: 15, width: 44 },
   optionValue: { flex: 1, fontSize: 15, textAlign: 'right' },
+  tagChips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 },
+  tagChip: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  tagChipText: { fontSize: 12, fontWeight: '500' },
+  subtaskTitle: { fontSize: 13, fontWeight: '500', paddingTop: 12, paddingBottom: 2 },
   divider: { height: StyleSheet.hairlineWidth },
   timeControl: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
   setBtn: { fontSize: 15 },

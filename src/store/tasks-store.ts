@@ -109,6 +109,12 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     await taskRepo.remove(id);
     set({ tasks: get().tasks.filter((t) => t.id !== id) });
     await cancelTaskReminder(id);
+    // 级联清理子任务与标签关联（数据库外键已 CASCADE，这里同步内存 store）
+    await (await import('@/store/subtasks-store')).useSubtasksStore.getState().removeForTask(id);
+    const tagsStore = (await import('@/store/tags-store')).useTagsStore.getState();
+    if (tagsStore.tagsForTask(id).length > 0) {
+      await tagsStore.setTagsForTask(id, []);
+    }
   },
 
   reassignList: async (fromListId, toListId) => {

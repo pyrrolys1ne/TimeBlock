@@ -1,7 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  LayoutAnimation,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  UIManager,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DateStrip } from '@/components/calendar/date-strip';
@@ -24,6 +33,10 @@ import {
 import { useTasksStore } from '@/store/tasks-store';
 import { useTheme } from '@/theme';
 import type { Task } from '@/types';
+
+if (Platform.OS === 'android') {
+  UIManager.setLayoutAnimationEnabledExperimental?.(true);
+}
 
 type NotifStatus = 'granted' | 'denied' | 'undetermined' | null;
 
@@ -68,13 +81,18 @@ export default function TodayScreen() {
     setNotifStatus(await getPermissionStatus().catch(() => notifStatus));
   };
 
+  const handleToggle = (id: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    void toggleComplete(id);
+  };
+
   const renderRows = (list: Task[]) =>
     list.map((t) => (
       <TaskRow
         key={t.id}
         task={t}
         onPress={() => openTask(t.id)}
-        onToggle={() => toggleComplete(t.id)}
+        onToggle={() => handleToggle(t.id)}
         showDate
       />
     ));
@@ -89,11 +107,18 @@ export default function TodayScreen() {
             {totalCount > 0 ? `${totalCount} 项任务` : '一切尽在掌握'}
           </Text>
         </View>
-        <PressableScale
-          onPress={() => router.push({ pathname: '/timer' })}
-          style={[styles.timerBtn, { backgroundColor: theme.primarySoft }]}>
-          <Ionicons name="timer-outline" size={20} color={theme.primary} />
-        </PressableScale>
+        <View style={styles.headerActions}>
+          <PressableScale
+            onPress={() => router.push({ pathname: '/search' })}
+            style={[styles.timerBtn, { backgroundColor: theme.primarySoft }]}>
+            <Ionicons name="search-outline" size={20} color={theme.primary} />
+          </PressableScale>
+          <PressableScale
+            onPress={() => router.push({ pathname: '/timer' })}
+            style={[styles.timerBtn, { backgroundColor: theme.primarySoft }]}>
+            <Ionicons name="timer-outline" size={20} color={theme.primary} />
+          </PressableScale>
+        </View>
       </View>
 
       {/* 通知权限提示 */}
@@ -206,6 +231,7 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 26, fontWeight: '700' },
   subtitle: { fontSize: 12, marginTop: 2 },
+  headerActions: { flexDirection: 'row', gap: 10 },
   timerBtn: {
     width: 38,
     height: 38,

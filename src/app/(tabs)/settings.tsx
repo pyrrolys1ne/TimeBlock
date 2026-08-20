@@ -12,16 +12,18 @@ import { SettingsRow } from '@/components/ui/settings-row';
 import { Sheet } from '@/components/ui/sheet';
 import { NumberStepper, TimeStepper } from '@/components/ui/stepper';
 import { TextField } from '@/components/ui/text-field';
-import { LIST_COLORS } from '@/constants/palette';
+import { LIST_COLORS, TAG_COLORS } from '@/constants/palette';
 import { resetDatabase } from '@/db/database';
+import { useFoldersStore } from '@/store/folders-store';
 import { useHabitsStore } from '@/store/habits-store';
 import { hydrateApp } from '@/store/hydrate';
 import { useListsStore } from '@/store/lists-store';
 import { usePomodoroStore } from '@/store/pomodoro-store';
 import { useSettingsStore } from '@/store/settings-store';
+import { useTagsStore } from '@/store/tags-store';
 import { useTasksStore } from '@/store/tasks-store';
 import { useTheme } from '@/theme';
-import type { TaskList, ThemeMode } from '@/types';
+import type { ListFolder, Tag, TaskList, ThemeMode } from '@/types';
 
 const THEME_OPTIONS: { label: string; value: ThemeMode }[] = [
   { label: '跟随系统', value: 'system' },
@@ -42,11 +44,21 @@ function Divider() {
 }
 
 /** 清单行：色点 + 名称 + 任务数 */
-function ListRow({ list, count, onPress }: { list: TaskList; count: number; onPress: () => void }) {
+function ListRow({
+  list,
+  count,
+  indent,
+  onPress,
+}: {
+  list: TaskList;
+  count: number;
+  indent?: boolean;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   return (
     <PressableScale onPress={onPress} style={{}}>
-      <View style={styles.listRow}>
+      <View style={[styles.listRow, indent ? styles.listRowIndent : null]}>
         <View style={[styles.listDot, { backgroundColor: list.color }]} />
         <Text numberOfLines={1} style={[styles.listName, { color: theme.text }]}>
           {list.name}
@@ -58,12 +70,110 @@ function ListRow({ list, count, onPress }: { list: TaskList; count: number; onPr
   );
 }
 
-/** 清单颜色色板 */
-function ColorPalette({ value, onChange }: { value: string; onChange: (color: string) => void }) {
+/** 分组行：折叠箭头 + 名称 + 清单数 + 编辑入口 */
+function FolderRow({
+  folder,
+  count,
+  expanded,
+  onToggle,
+  onEdit,
+}: {
+  folder: ListFolder;
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={styles.listRow}>
+      <PressableScale onPress={onToggle} hitSlop={8} style={styles.folderChevron}>
+        <Ionicons
+          name={expanded ? 'chevron-down' : 'chevron-forward'}
+          size={14}
+          color={theme.textSecondary}
+        />
+      </PressableScale>
+      <Ionicons name="folder-outline" size={16} color={theme.textSecondary} />
+      <Text numberOfLines={1} style={[styles.listName, { color: theme.text }]}>
+        {folder.name}
+      </Text>
+      <Text style={[styles.listCount, { color: theme.textSecondary }]}>{count}</Text>
+      <PressableScale onPress={onEdit} hitSlop={8}>
+        <Ionicons name="ellipsis-horizontal" size={16} color={theme.placeholder} />
+      </PressableScale>
+    </View>
+  );
+}
+
+/** 分组选择器（清单归属） */
+function FolderPicker({
+  folders,
+  value,
+  onChange,
+}: {
+  folders: ListFolder[];
+  value: string | null;
+  onChange: (id: string | null) => void;
+}) {
+  const theme = useTheme();
+  const options: { id: string | null; name: string }[] = [
+    { id: null, name: '无分组' },
+    ...folders.map((f) => ({ id: f.id, name: f.name })),
+  ];
+  return (
+    <View style={styles.chipsRow}>
+      {options.map((opt) => {
+        const active = value === opt.id;
+        return (
+          <PressableScale key={opt.id ?? '__none__'} onPress={() => onChange(opt.id)}>
+            <View
+              style={[
+                styles.chip,
+                { backgroundColor: active ? theme.primary : theme.backgroundElement },
+              ]}>
+              <Text style={[styles.chipText, { color: active ? '#FFFFFF' : theme.text }]}>
+                {opt.name}
+              </Text>
+            </View>
+          </PressableScale>
+        );
+      })}
+    </View>
+  );
+}
+
+/** 标签行：色点 + 名称 + 使用数 */
+function TagRow({ tag, count, onPress }: { tag: Tag; count: number; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <PressableScale onPress={onPress} style={{}}>
+      <View style={styles.listRow}>
+        <View style={[styles.listDot, { backgroundColor: tag.color }]} />
+        <Text numberOfLines={1} style={[styles.listName, { color: theme.text }]}>
+          {tag.name}
+        </Text>
+        <Text style={[styles.listCount, { color: theme.textSecondary }]}>{count}</Text>
+        <Ionicons name="chevron-forward" size={16} color={theme.placeholder} />
+      </View>
+    </PressableScale>
+  );
+}
+
+/** 颜色色板（清单/标签通用） */
+function ColorPalette({
+  value,
+  onChange,
+  colors = LIST_COLORS,
+}: {
+  value: string;
+  onChange: (color: string) => void;
+  colors?: string[];
+}) {
   const theme = useTheme();
   return (
     <View style={styles.palette}>
-      {LIST_COLORS.map((c) => {
+      {colors.map((c) => {
         const active = c === value;
         return (
           <PressableScale key={c} onPress={() => onChange(c)} style={styles.swatchWrap}>
@@ -95,11 +205,25 @@ export default function SettingsScreen() {
   const addList = useListsStore((s) => s.add);
   const renameList = useListsStore((s) => s.rename);
   const setListColor = useListsStore((s) => s.setColor);
+  const setListFolder = useListsStore((s) => s.setFolder);
   const removeList = useListsStore((s) => s.remove);
+
+  const folders = useFoldersStore((s) => s.folders);
+  const addFolder = useFoldersStore((s) => s.add);
+  const renameFolder = useFoldersStore((s) => s.rename);
+  const removeFolder = useFoldersStore((s) => s.remove);
+
+  const tags = useTagsStore((s) => s.tags);
+  const taskTags = useTagsStore((s) => s.taskTags);
+  const addTag = useTagsStore((s) => s.add);
+  const updateTag = useTagsStore((s) => s.update);
+  const removeTag = useTagsStore((s) => s.remove);
 
   const tasks = useTasksStore((s) => s.tasks);
   const habits = useHabitsStore((s) => s.habits);
   const checkins = useHabitsStore((s) => s.checkins);
+
+  const rootLists = lists.filter((l) => !l.folderId);
 
   /* ---------- 新建清单表单 ---------- */
   const [showNewList, setShowNewList] = useState(false);
@@ -110,6 +234,22 @@ export default function SettingsScreen() {
   const [editingList, setEditingList] = useState<TaskList | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState(LIST_COLORS[0]);
+  const [editFolderId, setEditFolderId] = useState<string | null>(null);
+
+  /* ---------- 分组 ---------- */
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
+  const [showNewFolder, setShowNewFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [editingFolder, setEditingFolder] = useState<ListFolder | null>(null);
+  const [editFolderName, setEditFolderName] = useState('');
+
+  /* ---------- 标签 ---------- */
+  const [showNewTag, setShowNewTag] = useState(false);
+  const [newTagName, setNewTagName] = useState('');
+  const [newTagColor, setNewTagColor] = useState(TAG_COLORS[0]);
+  const [editingTag, setEditingTag] = useState<Tag | null>(null);
+  const [editTagName, setEditTagName] = useState('');
+  const [editTagColor, setEditTagColor] = useState(TAG_COLORS[0]);
 
   const openNewList = () => {
     setNewName('');
@@ -121,6 +261,7 @@ export default function SettingsScreen() {
     setEditingList(list);
     setEditName(list.name);
     setEditColor(list.color);
+    setEditFolderId(list.folderId);
   };
 
   const saveNewList = async () => {
@@ -135,6 +276,7 @@ export default function SettingsScreen() {
     if (!editingList || !name) return;
     if (name !== editingList.name) await renameList(editingList.id, name);
     if (editColor !== editingList.color) await setListColor(editingList.id, editColor);
+    if (editFolderId !== editingList.folderId) await setListFolder(editingList.id, editFolderId);
     setEditingList(null);
   };
 
@@ -147,6 +289,93 @@ export default function SettingsScreen() {
         onPress: async () => {
           await removeList(list.id);
           setEditingList(null);
+        },
+      },
+    ]);
+  };
+
+  const toggleFolder = (id: string) => {
+    setExpandedFolders((prev) => ({ ...prev, [id]: prev[id] === false ? true : false }));
+  };
+
+  const openNewFolder = () => {
+    setNewFolderName('');
+    setShowNewFolder(true);
+  };
+
+  const saveNewFolder = async () => {
+    const name = newFolderName.trim();
+    if (!name) return;
+    await addFolder(name);
+    setShowNewFolder(false);
+  };
+
+  const openEditFolder = (folder: ListFolder) => {
+    setEditingFolder(folder);
+    setEditFolderName(folder.name);
+  };
+
+  const saveEditFolder = async () => {
+    const name = editFolderName.trim();
+    if (!editingFolder || !name) return;
+    if (name !== editingFolder.name) await renameFolder(editingFolder.id, name);
+    setEditingFolder(null);
+  };
+
+  const confirmRemoveFolder = (folder: ListFolder) => {
+    Alert.alert('删除分组', `确定删除分组「${folder.name}」吗？分组内的清单将变为未分组。`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: async () => {
+          await removeFolder(folder.id);
+          setEditingFolder(null);
+        },
+      },
+    ]);
+  };
+
+  const tagCount = (tagId: string) =>
+    Object.values(taskTags).filter((ids) => ids.includes(tagId)).length;
+
+  const openNewTag = () => {
+    setNewTagName('');
+    setNewTagColor(TAG_COLORS[0]);
+    setShowNewTag(true);
+  };
+
+  const saveNewTag = async () => {
+    const name = newTagName.trim();
+    if (!name) return;
+    await addTag(name, newTagColor);
+    setShowNewTag(false);
+  };
+
+  const openEditTag = (tag: Tag) => {
+    setEditingTag(tag);
+    setEditTagName(tag.name);
+    setEditTagColor(tag.color);
+  };
+
+  const saveEditTag = async () => {
+    const name = editTagName.trim();
+    if (!editingTag || !name) return;
+    if (name !== editingTag.name || editTagColor !== editingTag.color) {
+      await updateTag({ ...editingTag, name, color: editTagColor });
+    }
+    setEditingTag(null);
+  };
+
+  const confirmRemoveTag = (tag: Tag) => {
+    Alert.alert('删除标签', `确定删除标签「${tag.name}」吗？`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: async () => {
+          await removeTag(tag.id);
+          setEditingTag(null);
         },
       },
     ]);
@@ -285,12 +514,17 @@ export default function SettingsScreen() {
           <Text style={[styles.sectionHeader, { color: theme.textSecondary, padding: 0 }]}>
             清单
           </Text>
-          <PressableScale onPress={openNewList} hitSlop={8}>
-            <Text style={[styles.addListBtn, { color: theme.primary }]}>＋新建</Text>
-          </PressableScale>
+          <View style={{ flexDirection: 'row', gap: 16 }}>
+            <PressableScale onPress={openNewFolder} hitSlop={8}>
+              <Text style={[styles.addListBtn, { color: theme.primary }]}>＋分组</Text>
+            </PressableScale>
+            <PressableScale onPress={openNewList} hitSlop={8}>
+              <Text style={[styles.addListBtn, { color: theme.primary }]}>＋新建</Text>
+            </PressableScale>
+          </View>
         </View>
         <View style={[styles.card, { backgroundColor: theme.card }]}>
-          {lists.map((l, i) => (
+          {rootLists.map((l, i) => (
             <View key={l.id}>
               {i > 0 ? <Divider /> : null}
               <ListRow
@@ -300,7 +534,62 @@ export default function SettingsScreen() {
               />
             </View>
           ))}
+          {folders.map((f, fi) => {
+            const folderLists = lists.filter((l) => l.folderId === f.id);
+            const expanded = expandedFolders[f.id] !== false;
+            return (
+              <View key={f.id}>
+                {rootLists.length > 0 || fi > 0 ? <Divider /> : null}
+                <FolderRow
+                  folder={f}
+                  count={folderLists.length}
+                  expanded={expanded}
+                  onToggle={() => toggleFolder(f.id)}
+                  onEdit={() => openEditFolder(f)}
+                />
+                {expanded
+                  ? folderLists.map((l) => (
+                      <View key={l.id}>
+                        <Divider />
+                        <ListRow
+                          list={l}
+                          count={tasks.filter((t) => t.listId === l.id).length}
+                          indent
+                          onPress={() => openEditList(l)}
+                        />
+                      </View>
+                    ))
+                  : null}
+              </View>
+            );
+          })}
         </View>
+
+        {/* 标签 */}
+        <View style={styles.listHeader}>
+          <Text style={[styles.sectionHeader, { color: theme.textSecondary, padding: 0 }]}>
+            标签
+          </Text>
+          <PressableScale onPress={openNewTag} hitSlop={8}>
+            <Text style={[styles.addListBtn, { color: theme.primary }]}>＋新建</Text>
+          </PressableScale>
+        </View>
+        {tags.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: theme.card }]}>
+            {tags.map((t, i) => (
+              <View key={t.id}>
+                {i > 0 ? <Divider /> : null}
+                <TagRow tag={t} count={tagCount(t.id)} onPress={() => openEditTag(t)} />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={[styles.card, { backgroundColor: theme.card, paddingVertical: 14 }]}>
+            <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+              暂无标签，可在任务编辑页添加
+            </Text>
+          </View>
+        )}
 
         {/* 数据 */}
         <SectionHeader title="数据" />
@@ -320,7 +609,7 @@ export default function SettingsScreen() {
         <View style={[styles.card, { backgroundColor: theme.card }]}>
           <SettingsRow
             icon="information-circle-outline"
-            title="滴答计划"
+            title="TimeBlock"
             subtitle={`版本 ${Constants.expoConfig?.version ?? '1.0.0'} · 本地数据存储`}
             showChevron={false}
           />
@@ -362,6 +651,8 @@ export default function SettingsScreen() {
           />
         </View>
         <ColorPalette value={editColor} onChange={setEditColor} />
+        <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>所属分组</Text>
+        <FolderPicker folders={folders} value={editFolderId} onChange={setEditFolderId} />
         <PressableScale onPress={saveEditList} style={{ marginTop: 20 }}>
           <View style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
             <Text style={styles.saveBtnText}>保存</Text>
@@ -370,6 +661,88 @@ export default function SettingsScreen() {
         {editingList && !editingList.isInbox ? (
           <PressableScale onPress={() => confirmRemoveList(editingList)} style={{ marginTop: 8 }}>
             <Text style={[styles.deleteBtnText, { color: theme.danger }]}>删除清单</Text>
+          </PressableScale>
+        ) : null}
+      </Sheet>
+
+      {/* 新建分组 */}
+      <Sheet visible={showNewFolder} onClose={() => setShowNewFolder(false)} title="新建分组">
+        <View style={[styles.formInput, { backgroundColor: theme.backgroundElement }]}>
+          <TextField
+            value={newFolderName}
+            onChangeText={setNewFolderName}
+            placeholder="分组名称"
+            autoFocus
+            maxLength={20}
+          />
+        </View>
+        <PressableScale onPress={saveNewFolder} style={{ marginTop: 20 }}>
+          <View style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
+            <Text style={styles.saveBtnText}>保存</Text>
+          </View>
+        </PressableScale>
+      </Sheet>
+
+      {/* 编辑分组 */}
+      <Sheet visible={editingFolder !== null} onClose={() => setEditingFolder(null)} title="编辑分组">
+        <View style={[styles.formInput, { backgroundColor: theme.backgroundElement }]}>
+          <TextField
+            value={editFolderName}
+            onChangeText={setEditFolderName}
+            placeholder="分组名称"
+            maxLength={20}
+          />
+        </View>
+        <PressableScale onPress={saveEditFolder} style={{ marginTop: 20 }}>
+          <View style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
+            <Text style={styles.saveBtnText}>保存</Text>
+          </View>
+        </PressableScale>
+        {editingFolder ? (
+          <PressableScale onPress={() => confirmRemoveFolder(editingFolder)} style={{ marginTop: 8 }}>
+            <Text style={[styles.deleteBtnText, { color: theme.danger }]}>删除分组</Text>
+          </PressableScale>
+        ) : null}
+      </Sheet>
+
+      {/* 新建标签 */}
+      <Sheet visible={showNewTag} onClose={() => setShowNewTag(false)} title="新建标签">
+        <View style={[styles.formInput, { backgroundColor: theme.backgroundElement }]}>
+          <TextField
+            value={newTagName}
+            onChangeText={setNewTagName}
+            placeholder="标签名称"
+            autoFocus
+            maxLength={20}
+          />
+        </View>
+        <ColorPalette value={newTagColor} onChange={setNewTagColor} colors={TAG_COLORS} />
+        <PressableScale onPress={saveNewTag} style={{ marginTop: 20 }}>
+          <View style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
+            <Text style={styles.saveBtnText}>保存</Text>
+          </View>
+        </PressableScale>
+      </Sheet>
+
+      {/* 编辑标签 */}
+      <Sheet visible={editingTag !== null} onClose={() => setEditingTag(null)} title="编辑标签">
+        <View style={[styles.formInput, { backgroundColor: theme.backgroundElement }]}>
+          <TextField
+            value={editTagName}
+            onChangeText={setEditTagName}
+            placeholder="标签名称"
+            maxLength={20}
+          />
+        </View>
+        <ColorPalette value={editTagColor} onChange={setEditTagColor} colors={TAG_COLORS} />
+        <PressableScale onPress={saveEditTag} style={{ marginTop: 20 }}>
+          <View style={[styles.saveBtn, { backgroundColor: theme.primary }]}>
+            <Text style={styles.saveBtnText}>保存</Text>
+          </View>
+        </PressableScale>
+        {editingTag ? (
+          <PressableScale onPress={() => confirmRemoveTag(editingTag)} style={{ marginTop: 8 }}>
+            <Text style={[styles.deleteBtnText, { color: theme.danger }]}>删除标签</Text>
           </PressableScale>
         ) : null}
       </Sheet>
@@ -412,9 +785,15 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 12,
   },
+  listRowIndent: { paddingLeft: 20 },
+  folderChevron: { width: 16, alignItems: 'center' },
   listDot: { width: 10, height: 10, borderRadius: 5 },
   listName: { flex: 1, fontSize: 15 },
   listCount: { fontSize: 13 },
+  fieldLabel: { fontSize: 13, fontWeight: '500', marginTop: 16, marginBottom: 8 },
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 },
+  chipText: { fontSize: 13, fontWeight: '500' },
   formInput: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
   palette: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 },
   swatchWrap: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },

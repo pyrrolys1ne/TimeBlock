@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "滴答计划",
+    "name": "TimeBlock",
     "slug": "timeblock",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -9,6 +9,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
+      "bundleIdentifier": "com.timeblock.app",
       "icon": "./assets/expo.icon"
     },
     "android": {
@@ -38,8 +39,7 @@
       "expo-sqlite"
     ],
     "experiments": {
-      "typedRoutes": true,
-      "reactCompiler": true
+      "typedRoutes": true
     }
   }
 }

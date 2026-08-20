@@ -36,6 +36,38 @@ export interface TaskList {
   color: string;
   sortOrder: number;
   isInbox: boolean;
+  /** 所属分组文件夹，null 表示未分组 */
+  folderId: string | null;
+}
+
+/** 清单分组文件夹 */
+export interface ListFolder {
+  id: string;
+  name: string;
+  sortOrder: number;
+}
+
+/** 标签 */
+export interface Tag {
+  id: string;
+  name: string;
+  color: string;
+  sortOrder: number;
+}
+
+/** 任务 - 标签 关联 */
+export interface TaskTag {
+  taskId: string;
+  tagId: string;
+}
+
+/** 子任务 / 清单项 */
+export interface Subtask {
+  id: string;
+  taskId: string;
+  title: string;
+  completed: boolean;
+  sortOrder: number;
 }
 
 export interface TaskCompletion {

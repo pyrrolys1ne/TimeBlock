@@ -1,4 +1,5 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavTheme } from 'expo-router';
+import { DarkTheme, DefaultTheme, ThemeProvider as NavTheme } from '@react-navigation/native';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -38,6 +39,7 @@ function RootNav() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="task-editor" options={{ presentation: 'modal' }} />
         <Stack.Screen name="timer" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="search" options={{ presentation: 'modal' }} />
       </Stack>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
     </NavTheme>

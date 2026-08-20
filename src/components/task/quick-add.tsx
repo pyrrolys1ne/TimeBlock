@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
+import { PressableScale } from '@/components/ui/pressable-scale';
 import { useTheme } from '@/theme';
 
 interface Props {
@@ -13,12 +14,19 @@ interface Props {
 export function QuickAdd({ placeholder = '添加任务', onSubmit }: Props) {
   const theme = useTheme();
   const [text, setText] = useState('');
+  // 防止 onSubmitEditing 与快速连续触发导致重复创建任务
+  const submittingRef = useRef(false);
 
   const submit = () => {
     const t = text.trim();
-    if (!t) return;
+    if (!t || submittingRef.current) return;
+    submittingRef.current = true;
     onSubmit(t);
     setText('');
+    // 下一帧释放锁，避免同一次提交触发两次（如键盘 + 按钮双重回调）
+    requestAnimationFrame(() => {
+      submittingRef.current = false;
+    });
   };
 
   return (
@@ -27,7 +35,9 @@ export function QuickAdd({ placeholder = '添加任务', onSubmit }: Props) {
         styles.row,
         { backgroundColor: theme.card, borderColor: theme.border },
       ]}>
-      <Ionicons name="add-circle" size={22} color={theme.primary} />
+      <PressableScale onPress={submit} hitSlop={8}>
+        <Ionicons name="add-circle" size={22} color={theme.primary} />
+      </PressableScale>
       <TextInput
         value={text}
         onChangeText={setText}

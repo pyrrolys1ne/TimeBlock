@@ -7,6 +7,8 @@ import { priorityColor } from '@/constants/palette';
 import { relativeDayLabel, todayStr } from '@/lib/date';
 import { isOverdue } from '@/store/tasks-store';
 import { useListsStore } from '@/store/lists-store';
+import { useSubtasksStore } from '@/store/subtasks-store';
+import { useTagsStore } from '@/store/tags-store';
 import { useTheme } from '@/theme';
 import type { Task } from '@/types';
 
@@ -26,6 +28,15 @@ export function TaskRow({ task, onPress, onToggle, showDate, compact }: Props) {
   const lists = useListsStore((s) => s.lists);
   const list = lists.find((l) => l.id === task.listId);
   const overdue = isOverdue(task);
+
+  const tags = useTagsStore((s) => s.tags);
+  const tagIds = useTagsStore((s) => s.tagsForTask(task.id));
+  const taskTags = tagIds
+    .map((tid) => tags.find((t) => t.id === tid))
+    .filter((t): t is NonNullable<typeof t> => !!t);
+
+  const subtasks = useSubtasksStore((s) => s.forTask(task.id));
+  const subtaskDone = subtasks.filter((s) => s.completed).length;
 
   const meta: React.ReactNode[] = [];
   if (task.dueTime) {
@@ -61,6 +72,29 @@ export function TaskRow({ task, onPress, onToggle, showDate, compact }: Props) {
       <Text key="overdue" style={[styles.meta, { color: theme.danger, fontWeight: '600' }]}>
         已过期
       </Text>
+    );
+  }
+  if (subtasks.length > 0) {
+    meta.push(
+      <View key="subtasks" style={styles.subtaskMeta}>
+        <Ionicons name="checkbox-outline" size={12} color={theme.textSecondary} />
+        <Text style={[styles.meta, { color: theme.textSecondary }]}>
+          {subtaskDone}/{subtasks.length}
+        </Text>
+      </View>
+    );
+  }
+  if (!compact && taskTags.length > 0) {
+    meta.push(
+      <View key="tags" style={styles.tagRow}>
+        {taskTags.map((tag) => (
+          <View key={tag.id} style={[styles.tagChip, { backgroundColor: tag.color + '22' }]}>
+            <Text style={[styles.tagChipText, { color: tag.color }]} numberOfLines={1}>
+              {tag.name}
+            </Text>
+          </View>
+        ))}
+      </View>
     );
   }
 
@@ -122,4 +156,8 @@ const styles = StyleSheet.create({
   listDot: { width: 6, height: 6, borderRadius: 3 },
   right: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 2 },
   dateBadge: { fontSize: 12 },
+  subtaskMeta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tagChip: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
+  tagChipText: { fontSize: 11, fontWeight: '500' },
 });

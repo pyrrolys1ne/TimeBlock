@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -34,7 +36,9 @@ export function Sheet({ visible, onClose, title, children, bodyStyle }: SheetPro
       animationType="slide"
       onRequestClose={onClose}
       statusBarTranslucent>
-      <View style={styles.root}>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable
           style={[styles.backdrop, { backgroundColor: theme.overlay }]}
           onPress={onClose}
@@ -58,7 +62,7 @@ export function Sheet({ visible, onClose, title, children, bodyStyle }: SheetPro
           ) : null}
           <View style={bodyStyle}>{children}</View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

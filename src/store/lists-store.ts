@@ -11,6 +11,9 @@ interface ListsState {
   add: (name: string, color: string) => Promise<TaskList>;
   rename: (id: string, name: string) => Promise<void>;
   setColor: (id: string, color: string) => Promise<void>;
+  setFolder: (id: string, folderId: string | null) => Promise<void>;
+  /** 仅同步内存状态（供 folders-store 删除分组时调用，DB 已由外键级联更新） */
+  clearFolder: (folderId: string) => void;
   remove: (id: string) => Promise<void>;
 }
 
@@ -43,6 +46,20 @@ export const useListsStore = create<ListsState>((set, get) => ({
     const next = { ...list, color };
     await listRepo.update(next);
     set({ lists: get().lists.map((l) => (l.id === id ? next : l)) });
+  },
+
+  setFolder: async (id, folderId) => {
+    const list = get().lists.find((l) => l.id === id);
+    if (!list) return;
+    const next = { ...list, folderId };
+    await listRepo.update(next);
+    set({ lists: get().lists.map((l) => (l.id === id ? next : l)) });
+  },
+
+  clearFolder: (folderId) => {
+    set({
+      lists: get().lists.map((l) => (l.folderId === folderId ? { ...l, folderId: null } : l)),
+    });
   },
 
   remove: async (id) => {

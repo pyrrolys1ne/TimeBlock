@@ -6,9 +6,12 @@ import type {
   AppSettings,
   Habit,
   HabitCheckin,
+  ListFolder,
   PomodoroSession,
   Priority,
   RepeatRule,
+  Subtask,
+  Tag,
   Task,
   TaskCompletion,
   TaskList,
@@ -22,6 +25,33 @@ interface ListRow {
   color: string;
   sort_order: number;
   is_inbox: number;
+  folder_id: string | null;
+}
+
+interface FolderRow {
+  id: string;
+  name: string;
+  sort_order: number;
+}
+
+interface TagRow {
+  id: string;
+  name: string;
+  color: string;
+  sort_order: number;
+}
+
+interface TaskTagRow {
+  task_id: string;
+  tag_id: string;
+}
+
+interface SubtaskRow {
+  id: string;
+  task_id: string;
+  title: string;
+  completed: number;
+  sort_order: number;
 }
 
 interface TaskRow {
@@ -90,6 +120,25 @@ function toList(r: ListRow): TaskList {
     color: r.color,
     sortOrder: r.sort_order,
     isInbox: r.is_inbox === 1,
+    folderId: r.folder_id,
+  };
+}
+
+function toFolder(r: FolderRow): ListFolder {
+  return { id: r.id, name: r.name, sortOrder: r.sort_order };
+}
+
+function toTag(r: TagRow): Tag {
+  return { id: r.id, name: r.name, color: r.color, sortOrder: r.sort_order };
+}
+
+function toSubtask(r: SubtaskRow): Subtask {
+  return {
+    id: r.id,
+    taskId: r.task_id,
+    title: r.title,
+    completed: r.completed === 1,
+    sortOrder: r.sort_order,
   };
 }
 
@@ -172,16 +221,17 @@ export const listRepo = {
       'SELECT COALESCE(MAX(sort_order), 0) + 1 AS m FROM lists'
     ))!.m;
     await db.runAsync(
-      'INSERT INTO lists (id, name, color, sort_order, is_inbox) VALUES (?, ?, ?, ?, 0)',
+      'INSERT INTO lists (id, name, color, sort_order, is_inbox, folder_id) VALUES (?, ?, ?, ?, 0, NULL)',
       [id, name, color, sortOrder]
     );
-    return { id, name, color, sortOrder, isInbox: false };
+    return { id, name, color, sortOrder, isInbox: false, folderId: null };
   },
   async update(list: TaskList): Promise<void> {
     const db = await getDb();
-    await db.runAsync('UPDATE lists SET name = ?, color = ? WHERE id = ?', [
+    await db.runAsync('UPDATE lists SET name = ?, color = ?, folder_id = ? WHERE id = ?', [
       list.name,
       list.color,
+      list.folderId,
       list.id,
     ]);
   },
@@ -193,6 +243,137 @@ export const listRepo = {
     if (inbox) {
       await db.runAsync('UPDATE tasks SET list_id = ? WHERE list_id = ?', [inbox.id, id]);
     }
+  },
+};
+
+/* ---------- 清单分组文件夹 ---------- */
+
+export const folderRepo = {
+  async all(): Promise<ListFolder[]> {
+    const db = await getDb();
+    const rows = await db.getAllAsync<FolderRow>(
+      'SELECT * FROM list_folders ORDER BY sort_order ASC, name ASC'
+    );
+    return rows.map(toFolder);
+  },
+  async add(name: string): Promise<ListFolder> {
+    const db = await getDb();
+    const id = uid();
+    const sortOrder = (await db.getFirstAsync<{ m: number }>(
+      'SELECT COALESCE(MAX(sort_order), 0) + 1 AS m FROM list_folders'
+    ))!.m;
+    await db.runAsync('INSERT INTO list_folders (id, name, sort_order) VALUES (?, ?, ?)', [
+      id,
+      name,
+      sortOrder,
+    ]);
+    return { id, name, sortOrder };
+  },
+  async rename(id: string, name: string): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('UPDATE list_folders SET name = ? WHERE id = ?', [name, id]);
+  },
+  async remove(id: string): Promise<void> {
+    const db = await getDb();
+    // 文件夹内的清单解除分组归属，而非删除
+    await db.runAsync('UPDATE lists SET folder_id = NULL WHERE folder_id = ?', [id]);
+    await db.runAsync('DELETE FROM list_folders WHERE id = ?', [id]);
+  },
+};
+
+/* ---------- 标签 ---------- */
+
+export const tagRepo = {
+  async all(): Promise<Tag[]> {
+    const db = await getDb();
+    const rows = await db.getAllAsync<TagRow>(
+      'SELECT * FROM tags ORDER BY sort_order ASC, name ASC'
+    );
+    return rows.map(toTag);
+  },
+  async add(name: string, color: string): Promise<Tag> {
+    const db = await getDb();
+    const id = uid();
+    const sortOrder = (await db.getFirstAsync<{ m: number }>(
+      'SELECT COALESCE(MAX(sort_order), 0) + 1 AS m FROM tags'
+    ))!.m;
+    await db.runAsync('INSERT INTO tags (id, name, color, sort_order) VALUES (?, ?, ?, ?)', [
+      id,
+      name,
+      color,
+      sortOrder,
+    ]);
+    return { id, name, color, sortOrder };
+  },
+  async update(tag: Tag): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('UPDATE tags SET name = ?, color = ? WHERE id = ?', [
+      tag.name,
+      tag.color,
+      tag.id,
+    ]);
+  },
+  async remove(id: string): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('DELETE FROM tags WHERE id = ?', [id]);
+  },
+};
+
+/* ---------- 任务 - 标签 关联 ---------- */
+
+export const taskTagRepo = {
+  async all(): Promise<{ taskId: string; tagId: string }[]> {
+    const db = await getDb();
+    const rows = await db.getAllAsync<TaskTagRow>('SELECT * FROM task_tags');
+    return rows.map((r) => ({ taskId: r.task_id, tagId: r.tag_id }));
+  },
+  /** 覆盖式设置某任务的标签集合 */
+  async setForTask(taskId: string, tagIds: string[]): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('DELETE FROM task_tags WHERE task_id = ?', [taskId]);
+    for (const tagId of tagIds) {
+      await db.runAsync('INSERT OR IGNORE INTO task_tags (task_id, tag_id) VALUES (?, ?)', [
+        taskId,
+        tagId,
+      ]);
+    }
+  },
+};
+
+/* ---------- 子任务 / 清单项 ---------- */
+
+export const subtaskRepo = {
+  async all(): Promise<Subtask[]> {
+    const db = await getDb();
+    const rows = await db.getAllAsync<SubtaskRow>(
+      'SELECT * FROM subtasks ORDER BY sort_order ASC'
+    );
+    return rows.map(toSubtask);
+  },
+  async add(taskId: string, title: string): Promise<Subtask> {
+    const db = await getDb();
+    const id = uid();
+    const sortOrder = (await db.getFirstAsync<{ m: number }>(
+      'SELECT COALESCE(MAX(sort_order), 0) + 1 AS m FROM subtasks WHERE task_id = ?',
+      [taskId]
+    ))!.m;
+    await db.runAsync(
+      'INSERT INTO subtasks (id, task_id, title, completed, sort_order) VALUES (?, ?, ?, 0, ?)',
+      [id, taskId, title, sortOrder]
+    );
+    return { id, taskId, title, completed: false, sortOrder };
+  },
+  async update(subtask: Subtask): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('UPDATE subtasks SET title = ?, completed = ? WHERE id = ?', [
+      subtask.title,
+      subtask.completed ? 1 : 0,
+      subtask.id,
+    ]);
+  },
+  async remove(id: string): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('DELETE FROM subtasks WHERE id = ?', [id]);
   },
 };
 
