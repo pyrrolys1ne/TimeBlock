@@ -29,13 +29,21 @@ export function TaskRow({ task, onPress, onToggle, showDate, compact }: Props) {
   const list = lists.find((l) => l.id === task.listId);
   const overdue = isOverdue(task);
 
+  // 注意：必须订阅稳定的原始状态（taskTags 对象 / subtasks 数组），
+  // 再在渲染期派生。若把 tagsForTask()/forTask() 这类每次返回新数组的方法
+  // 直接当选择器，会导致 useSyncExternalStore 无限重渲染（Maximum update depth exceeded）。
   const tags = useTagsStore((s) => s.tags);
-  const tagIds = useTagsStore((s) => s.tagsForTask(task.id));
+  const taskTagsMap = useTagsStore((s) => s.taskTags);
+  const allSubtasks = useSubtasksStore((s) => s.subtasks);
+
+  const tagIds = taskTagsMap[task.id] ?? [];
   const taskTags = tagIds
     .map((tid) => tags.find((t) => t.id === tid))
     .filter((t): t is NonNullable<typeof t> => !!t);
 
-  const subtasks = useSubtasksStore((s) => s.forTask(task.id));
+  const subtasks = allSubtasks
+    .filter((s) => s.taskId === task.id)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
   const subtaskDone = subtasks.filter((s) => s.completed).length;
 
   const meta: React.ReactNode[] = [];
